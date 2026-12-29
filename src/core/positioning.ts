@@ -27,6 +27,9 @@ export interface PositionInput {
   // Which edge of the trigger the panel lines up with. Physical edges: the
   // caller resolves `start`/`end` against the writing direction.
   align?: "left" | "right"
+  // Open on this side whatever the room. Left out, the side is chosen from the
+  // space on each.
+  placement?: "top" | "bottom"
 }
 
 /**
@@ -46,13 +49,15 @@ export function computePosition({
   offset = 4,
   margin = 8,
   align = "left",
+  placement: forced,
 }: PositionInput): PositionResult {
   const spaceBelow = bounds.bottom - triggerRect.bottom
   const spaceAbove = triggerRect.top - bounds.top
   const placement: "top" | "bottom" =
-    spaceBelow < listboxHeight + offset && spaceAbove > spaceBelow
+    forced ??
+    (spaceBelow < listboxHeight + offset && spaceAbove > spaceBelow
       ? "top"
-      : "bottom"
+      : "bottom")
   const top =
     placement === "bottom"
       ? triggerRect.bottom + offset

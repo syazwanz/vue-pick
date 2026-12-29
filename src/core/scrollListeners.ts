@@ -84,6 +84,12 @@ export function setupScrollListeners(
   window.addEventListener("scroll", callback, { passive: true })
   window.addEventListener("resize", callback, { passive: true })
 
+  // An on-screen keyboard opening or closing resizes the visual viewport and
+  // can slide it, often without a window event for either.
+  const viewport = window.visualViewport
+  viewport?.addEventListener("resize", callback, { passive: true })
+  viewport?.addEventListener("scroll", callback, { passive: true })
+
   // Return cleanup function
   return () => {
     parents.forEach((parent) => {
@@ -91,5 +97,7 @@ export function setupScrollListeners(
     })
     window.removeEventListener("scroll", callback)
     window.removeEventListener("resize", callback)
+    viewport?.removeEventListener("resize", callback)
+    viewport?.removeEventListener("scroll", callback)
   }
 }

@@ -53,6 +53,8 @@ export {
   releaseContainingBlock,
 } from "./containingBlock"
 export { isClippedOutOfView } from "./visibility"
+export { createKeyboardFit, fixedOrigin, keyboardVisibleArea } from "./keyboard"
+export type { VerticalRange } from "./keyboard"
 export { setupResizeObserver } from "./resizeObserver"
 export { resolveOptionAttrs, NO_OPTION_ATTRS } from "./optionAttrs"
 export type { OptionAttrsFn, ResolvedOptionAttrs } from "./optionAttrs"

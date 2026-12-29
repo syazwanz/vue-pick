@@ -27,6 +27,10 @@ import {
   foldForSearch,
   optionMatches,
   computePosition,
+  createKeyboardFit,
+  fixedOrigin,
+  keyboardVisibleArea,
+  type VerticalRange,
   lockScroll,
   setupScrollListeners,
   findScrollParent,
@@ -1271,22 +1275,55 @@ function pageOrigin(): { top: number; left: number } {
   }
 }
 
+// The list's height cap, its uncapped height and the side it opened on, for
+// as long as an on-screen keyboard is open.
+const keyboardFit = createKeyboardFit()
+
+// A `fixed` panel does not always start where client rects are measured from:
+// iOS slides the page for the keyboard, and a transformed ancestor moves it
+// too. Take that difference back out. Zero everywhere else, so the common case
+// is untouched.
+function fromFixedOrigin<T extends { top: number; left: number }>(
+  placed: T,
+): T {
+  if (resolvedStrategy.value !== "fixed") return placed
+  const origin = fixedOrigin(positionerRef.value)
+  if (!origin.top && !origin.left) return placed
+  return {
+    ...placed,
+    top: placed.top - origin.top,
+    left: placed.left - origin.left,
+  }
+}
+
+// `area` is the space above an open on-screen keyboard, null otherwise. With
+// it, the panel is held inside that space: bounds are narrowed to it, the list
+// is capped to the room on its side, and the side stops following the results.
 function measure(
   listboxHeight: number,
   listboxWidth: number,
   rect: DOMRect,
   trigger: HTMLElement,
+  area: VerticalRange | null = null,
+  reuseHeight = false,
 ) {
   const offset = listboxOffset ?? (isSearchable.value ? 6 : 4)
   const align = physicalAlign(trigger)
   const anchor = resolvedStrategy.value === "absolute" ? anchorEl.value : null
+  const place = (input: Parameters<typeof computePosition>[0]) =>
+    area
+      ? keyboardFit.place(listboxRef.value, input, reuseHeight)
+      : computePosition(input)
 
   if (!anchor) {
-    const placed = computePosition({
+    const viewport = viewportBounds()
+    const placed = place({
       triggerRect: rect,
       listboxHeight,
       listboxWidth,
-      bounds: viewportBounds(),
+      bounds: area
+        ? { ...viewport, top: area.top, bottom: area.bottom }
+        : viewport,
       offset,
       align,
     })
@@ -1312,13 +1349,14 @@ function measure(
   // screen: an explicit `teleportTo` target need not contain the trigger, and
   // holding the panel inside one that does not would pull it away.
   const screen = viewportBounds()
-  const placed = computePosition({
+  const placed = place({
     triggerRect: rect,
     listboxHeight,
     listboxWidth,
     bounds: {
-      top: box.top,
-      bottom: box.bottom,
+      // Above a keyboard, only the part of the container still on show.
+      top: area ? Math.max(box.top, area.top) : box.top,
+      bottom: area ? Math.min(box.bottom, area.bottom) : box.bottom,
       left: screen.left,
       right: screen.right,
     },
@@ -1342,15 +1380,28 @@ async function updatePosition(skipSecondPass = false) {
   if (!trigger) return
   // One layout read per frame, shared by the detachment check and the maths.
   const rect = trigger.getBoundingClientRect()
+  // Null unless an on-screen keyboard is open. Closing it hands the list back
+  // its own height before anything is measured.
+  const area = keyboardVisibleArea()
+  if (!area) keyboardFit.reset()
   if (props.hideWhenDetached) {
-    detached.value = isClippedOutOfView(rect, scrollAncestors)
+    detached.value = isClippedOutOfView(
+      rect,
+      scrollAncestors,
+      area ?? undefined,
+    )
   }
   // First paint: use a sensible default height; next frame remeasures actual.
-  const initial = measure(
-    listboxRef.value?.offsetHeight || 240,
-    listboxRef.value?.offsetWidth || rect.width,
-    rect,
-    trigger,
+  // A scroll frame cannot have changed the list, so it reuses the last height.
+  const initial = fromFixedOrigin(
+    measure(
+      listboxRef.value?.offsetHeight || 240,
+      listboxRef.value?.offsetWidth || rect.width,
+      rect,
+      trigger,
+      area,
+      skipSecondPass,
+    ),
   )
   if (!initial) return
   placement.value = initial.placement
@@ -1370,11 +1421,14 @@ async function updatePosition(skipSecondPass = false) {
   await nextTick()
   const el = listboxRef.value
   if (!el) return
-  const measured = measure(
-    el.offsetHeight,
-    el.offsetWidth,
-    trigger.getBoundingClientRect(),
-    trigger,
+  const measured = fromFixedOrigin(
+    measure(
+      el.offsetHeight,
+      el.offsetWidth,
+      trigger.getBoundingClientRect(),
+      trigger,
+      area,
+    ),
   )
   if (!measured) return
   placement.value = measured.placement
@@ -1792,6 +1846,7 @@ function onAfterLeave() {
   releasePromotion()
   anchorEl.value = null
   resolvedStrategy.value = "fixed"
+  keyboardFit.reset()
   searchQuery.value = ""
   isUserSearching.value = false
   // If dropdown closes while tree search was active, restore pre-search expansion (D6)

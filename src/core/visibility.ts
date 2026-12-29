@@ -15,6 +15,9 @@
 export function isClippedOutOfView(
   rect: DOMRect,
   scrollAncestors: readonly HTMLElement[] = [],
+  // The visible part of the screen when it is smaller than the window, as it
+  // is above an open on-screen keyboard.
+  visible?: { top: number; bottom: number },
 ): boolean {
   if (typeof window === "undefined") return false
 
@@ -31,8 +34,8 @@ export function isClippedOutOfView(
 
   if (
     outside({
-      top: 0,
-      bottom: window.innerHeight,
+      top: visible?.top ?? 0,
+      bottom: visible?.bottom ?? window.innerHeight,
       left: 0,
       right: window.innerWidth,
     })
